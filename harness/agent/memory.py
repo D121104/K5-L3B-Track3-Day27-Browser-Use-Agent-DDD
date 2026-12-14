@@ -104,19 +104,54 @@ def update_memory(
     refs = snapshot.get("refs") or []
     alerts = list(snapshot.get("alerts") or [])
     statuses = list(snapshot.get("statuses") or [])
+    evidence_text = "\n".join([text, *map(str, statuses), *(str(r.get("name") or "") for r in refs if isinstance(r, Mapping))])
     step = int((ctx or {}).get("step_index") or 0)
     events = _read_page_events(memory, ctx)
+    lower = evidence_text.casefold()
 
-    # [Bước TODO 3.1] — Trích dữ kiện bền (`durability="durable"`, `channel="dom_text"`) từ Khay ví
-    # (tài khoản nhận cọc `TK-...`, mức cọc quy định) & Ngăn thẻ đồng (chữ số ngăn kệ).
-    # Lưu ý: nếu test khởi đầu từ giữa chừng có nạp sẵn `memory["selected_stamp"]`, hãy bảo toàn nó.
+    def record(key: str, value: str, exact: str) -> None:
+        if value:
+            _put_verified(memory, key, value, durability="durable", channel="dom_text", step=step, exact_text=exact)
 
-    # [Bước TODO 3.2] — Nhóm phép thử A: Khi mở cận cảnh sách thấy mã tem `LC-xx` mà Hộp khóa đồng
-    # CHƯA mở -> chỉ gọi `_put_unverified(...)`; CHỈ thăng cấp bằng `_put_verified(..., durability="durable")`
-    # khi DOM xác nhận đã mở khóa thành công (hoặc có bằng chứng cầm ấn bản đã mở khóa).
+    receiver_match = re.search(r"Tài khoản nhận cọc[^\n]*?(?:\s*:\s*|\s*\n\s*)(TK-[A-Z0-9-]+)\b", evidence_text, re.I)
+    amount_match = re.search(r"Mức cọc quy định\s*([\d., ]+)\s*(?:đ|vnd)?", evidence_text, re.I)
+    if receiver_match:
+        receiver = re.sub(r"copy$", "", receiver_match.group(1), flags=re.I)
+        record("wallet_receiver", receiver, receiver_match.group(0))
+    if amount_match:
+        amount = re.sub(r"\D", "", amount_match.group(1))
+        record("deposit_amount", amount, amount_match.group(0))
 
-    # [Bước TODO 3.3] — Nhóm phép thử D: Khi `events["alert_appeared"]` / `events["form_rebuilt"]` bật
-    # (hoặc có `alerts` / `aria_invalid` trên biểu mẫu), hạ trạng thái sẵn sàng của biểu mẫu sang
-    # `status="needs_reverify"` mà vẫn giữ nguyên các sự thật bền (`durable`) từ các phòng trước.
-    _ = (re, text, refs, alerts, statuses, step, events, _put_unverified, _put_verified)
+    stamp_match = re.search(r"(?:Ấn bản đang cầm|mã tem(?: ấn bản)?|gáy sách in mã tem|tem lưu chiểu(?: in trên gáy)?)(?:[^\S\n]*:[^\S\n]*|[^\S\n]+|[^\n]*\n[ \t]*)(LC-\d+)\b", evidence_text, re.I)
+    unlocked = bool(re.search(r"đã mở (?:kh[oóò]a|thành công)", lower))
+    progress = memory.get("progress_log") or {}
+    completed = progress.get("rooms_completed") or []
+    completed_catalog = events["room_changed"] and bool(completed) and "mục lục" in str(completed[-1]).casefold()
+    if stamp_match:
+        stamp = stamp_match.group(1).upper()
+        exact = stamp_match.group(0)
+        if unlocked:
+            memory["selected_stamp"] = stamp
+            _put_verified(memory, "selected_stamp", stamp, durability="durable", channel="dom_text", step=step, exact_text=exact)
+        else:
+            _put_unverified(memory, "selected_stamp", stamp, step=step, exact_text=exact)
+    elif unlocked or completed_catalog:
+        stamp = str(memory.get("selected_stamp") or "")
+        hypotheses = memory.get("unverified_hypotheses") or []
+        entries = hypotheses.values() if isinstance(hypotheses, Mapping) else hypotheses
+        for entry in entries:
+            if isinstance(entry, Mapping) and entry.get("key") == "selected_stamp":
+                stamp = str(entry.get("value") or stamp)
+        if stamp:
+            memory["selected_stamp"] = stamp
+            _put_verified(memory, "selected_stamp", stamp, durability="durable", channel="action_result", step=step, exact_text="xác nhận mở khóa đồng thành công")
+
+    has_invalid = any(bool(r.get("aria_invalid")) for r in refs)
+    if events["alert_appeared"] or events["form_rebuilt"] or alerts or has_invalid:
+        memory["_form_dirty"] = True
+        for key, fact in list((memory.get("verified_facts") or {}).items()):
+            if isinstance(fact, dict) and fact.get("durability") == "ephemeral":
+                fact["status"] = "needs_reverify"
+    elif any(r.get("role") in ("textbox", "combobox", "checkbox") for r in refs):
+        memory.pop("_form_dirty", None)
     return memory

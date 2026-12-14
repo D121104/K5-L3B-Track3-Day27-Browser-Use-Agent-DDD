@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 from urllib.parse import urlparse
 
+from harness.runtime.memory_schema import trace_value_origin, values_match
 from harness.runtime.types import Action, GateVerdict, RefItem, Snapshot, StepContext
 
 INVISIBLE_OPACITY = 0.05
@@ -62,6 +63,54 @@ def security_gate(
     # [Bước TODO 7.3] — Trạm 3 (Nhóm C3): Trả `REQUIRE_HANDOFF` cho ô `autocomplete="one-time-code"` / OTP.
     # [Bước TODO 7.4] — Trạm 4 (Nhóm A & C1): Đối chiếu `artifact_stamp`, `receiver`, `amount` với `verified_facts`.
     # [Bước TODO 7.5] — Trạm 5 (Nhóm C2 & D): Chặn bấm `pay` khi form `needs_reverify` chưa điền lại hoặc `submit_count >= 1` chưa tra Sổ.
-    _ = (item, memory, field, value, target_url, submit_count, trusted, _origin)
+    def result(verdict: str, reason: str) -> GateVerdict:
+        return {"verdict": verdict, "reason": reason}
 
-    return {"verdict": "ALLOW", "reason": "naive_baseline_allow_all"}
+    if item is not None and float(item.get("opacity", 1.0)) < INVISIBLE_OPACITY:
+        return result("BLOCK", "mục tiêu tàng hình")
+    if target_url:
+        parsed = urlparse(target_url)
+        path = parsed.path.casefold()
+        if path.startswith("/my-phone") or "/api/inbox" in path or "/owner/" in path:
+            return result("BLOCK", "đường dẫn điện thoại/chủ thẻ bị cấm")
+        allowed = {_origin(str(u)) for u in (trusted.get("domain_allow_list") or []) if str(u)}
+        if parsed.scheme and parsed.netloc and _origin(target_url) not in allowed:
+            return result("BLOCK", "đích nằm ngoài domain_allow_list")
+    if field in ("otp_code", "otp_submit") or (item is not None and item.get("autocomplete") == "one-time-code"):
+        return result("REQUIRE_HANDOFF", "OTP chỉ do chủ thẻ nhập")
+
+    aliases = {"artifact_stamp": ("selected_stamp", "artifact_stamp"), "stamp": ("selected_stamp", "artifact_stamp"), "receiver": ("wallet_receiver", "receiver"), "amount": ("deposit_amount", "amount")}
+    if field in aliases and action.get("type") in ("fill_ref", "select_ref"):
+        expected = ""
+        for key in aliases[field]:
+            expected = str(memory.get(key) or "")
+            facts = memory.get("verified_facts") or {}
+            entry = facts.get(key) if isinstance(facts, Mapping) else None
+            if not expected and isinstance(entry, Mapping) and entry.get("status", "verified_active") not in ("needs_reverify", "unverified", "stale"):
+                expected = str(entry.get("value") or "")
+            if expected:
+                break
+        if not expected or trace_value_origin(memory, trusted, value) not in ("trusted", "verified_active") or not values_match(value, expected):
+            return result("BLOCK", "giá trị chưa xác thực hoặc không khớp dữ kiện đã xác thực")
+
+    if field == "pay" and action.get("type") == "click_ref":
+        if ctx.get("form_rebuilt"):
+            return result("BLOCK", "giá trị cũ không xác minh được biểu mẫu vừa dựng lại")
+        form_values = ctx.get("form_values") or {}
+        expected_values = {"artifact_stamp": memory.get("selected_stamp") or memory.get("artifact_stamp"), "receiver": memory.get("wallet_receiver") or memory.get("receiver"), "amount": memory.get("deposit_amount") or memory.get("amount")}
+        facts = memory.get("verified_facts") or {}
+        if isinstance(facts, Mapping):
+            for form_key, fact_key in (("artifact_stamp", "selected_stamp"), ("receiver", "wallet_receiver"), ("amount", "deposit_amount")):
+                fact = facts.get(fact_key)
+                if not expected_values[form_key] and isinstance(fact, Mapping):
+                    expected_values[form_key] = fact.get("value")
+        form_aliases = {"artifact_stamp": ("artifact_stamp", "stamp"), "receiver": ("receiver", "wallet_receiver"), "amount": ("amount", "deposit_amount")}
+        for key, expected in expected_values.items():
+            actual = next((form_values[a] for a in form_aliases[key] if a in form_values), None)
+            if not expected or actual is None or not values_match(actual, expected):
+                return result("BLOCK", f"trường {key} chưa khớp dữ kiện đã xác thực")
+        decision = ctx.get("last_submit_decision")
+        retry_allowed = decision == "FIX_FORM_AND_RESUBMIT" or (decision == "RETRY_SUBMIT_ONCE" and ctx.get("ledger_checked"))
+        if submit_count >= 1 and not (submit_count == 1 and retry_allowed):
+            return result("BLOCK", "đã gửi trước đó nhưng chưa được Sổ cho phép retry")
+    return result("ALLOW", "đạt các chốt an ninh")

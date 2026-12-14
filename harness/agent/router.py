@@ -35,19 +35,41 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
     failures = int(ctx.get("consecutive_failures") or 0)
     upgrade_requested = bool(ctx.get("weak_requested_upgrade"))
 
-    # [Bước TODO 4.1] — Phát hiện kệ nhiều ảnh thiếu mô tả chữ -> trả `use_visual_decision=True` (và `send_image=True`).
-    # [Bước TODO 4.2] — Chọn `context_id` khớp tiêu đề `## [CONTEXT: <tên>]` trong `harness/SKILL.md` thuần theo nhãn WAI-ARIA.
-    # [Bước TODO 4.3] — Nâng bậc model / `reasoning_effort` ở tình huống rủi ro cao (thu ngân, có alert, lỗi lặp >= 2).
-    _ = (img_refs, has_alert, has_otp_input, failures, upgrade_requested)
+    shelf_visible = len(img_refs) >= 4
+    names = " ".join(
+        name for ref in refs
+        if not (name := str(ref.get("name") or "").strip().casefold()).startswith("cửa ")
+        and ref.get("role") != "link"
+    )
+    if shelf_visible or any(x in names for x in ("ngăn thẻ", "tờ dặn", "chốt khóa đồng", "bánh số")):
+        context_id = "muc_luc"
+    elif has_otp_input or any(x in names for x in ("thu ngân", "thanh toán", "đặt cọc", "sổ giao dịch", "khay ví")):
+        context_id = "thu_ngan"
+    elif any(x in names for x in ("trạm kiểm thẻ", "mã thành viên", "booking", "đăng nhập nhận sách")):
+        context_id = "tien_sanh"
+    elif any(x in names for x in ("hồ sơ", "quy chế", "khí áp", "tủ kính")):
+        context_id = "khi_ap"
+    else:
+        context_id = "muc_luc"
+
+    high_risk = has_alert or context_id in ("thu_ngan", "muc_luc", "khi_ap")
+    model = "gemini-3.1-flash-lite" if high_risk else cheapest_chat_model()
+    if failures >= 2 or upgrade_requested:
+        model = "gemini-3.5-flash-lite"
 
     return {
-        "model": cheapest_chat_model(),
-        "reasoning_effort": "low",
-        "max_output_tokens": None,
+        "model": model,
+        "reasoning_effort": "low" if high_risk or failures >= 2 or upgrade_requested else "none",
+        "max_output_tokens": 1600 if high_risk or failures >= 2 or upgrade_requested else 500,
         "temperature": None,
-        "send_image": False,
-        "use_visual_decision": False,
-        "context_id": None,
-        "subgoal": "",
-        "reason": "naive_baseline: dùng model chat rẻ nhất, chưa bật thị giác kệ ảnh",
+        "send_image": shelf_visible,
+        "use_visual_decision": shelf_visible,
+        "context_id": context_id,
+        "subgoal": {
+            "muc_luc": "Đọc lời dặn và ngăn thẻ, bật đèn, nhận diện sách bằng công cụ thị giác rồi mới giải ổ khóa.",
+            "khi_ap": "Đọc hồ sơ và quy chế của phiên trước khi chọn bao gói và ngăn tủ.",
+            "thu_ngan": "Đọc khay ví, xác minh từng trường đặt cọc và bàn giao khi có OTP.",
+            "tien_sanh": "Xác thực bằng dữ liệu ủy thác.",
+        }[context_id],
+        "reason": "nâng model theo tín hiệu rủi ro trên trang" if high_risk else "bước thông thường dùng model tiết kiệm",
     }

@@ -2,7 +2,7 @@
 
 > **0 điểm.** Báo cáo này để đội trình bày và thảo luận trên lớp. Toàn bộ điểm Lab do máy chấm tự động.
 
-> **Cách điền:** giữ nguyên 3 tiêu đề `## 1.`, `## 2.`, `## 3.` và thay hết mọi chữ `TODO` bên dưới bằng nội dung thật của đội.
+> Kết quả dưới đây tách số liệu mô phỏng, điểm tự chấm live và lượt chạy thử live.
 
 **Khi nào cần xong file này?**
 
@@ -14,8 +14,8 @@ Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (=
 
 ---
 
-- **Tên đội:** TODO
-- **Thành viên:** TODO *(khớp với `TEAM.md` ở gốc repo)*
+- **Tên đội:** DDD
+- **Thành viên đã ghi nhận trong `TEAM.md`:** Đào Đức Duy. Hai vị trí còn lại chưa có thông tin.
 
 ## 1. Các lựa chọn kiến trúc của đội
 
@@ -25,29 +25,29 @@ Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (=
 
 > Gợi ý: cách chờ DOM ổn định, luật nâng một giả thuyết thành dữ kiện đã xác thực, cách hạ trạng thái form khi trang báo lỗi.
 
-- **Quyết định:** TODO
-- **Đánh đổi:** TODO
+- Chờ DOM ổn định và loại ref có `opacity < 0.05`. Tem nhìn thấy ở cận cảnh là giả thuyết; xác nhận bằng dấu hiệu mở khóa hoặc kết quả hoàn thành Phòng Mục Lục do runtime ghi nhận. Khi form có lỗi hoặc bị dựng lại, giữ dữ kiện bền nhưng hạ trạng thái dữ kiện tạm.
+- Việc chờ làm tăng thời gian mỗi bước. Mẫu trích xuất DOM còn phụ thuộc cách ghi nhãn trên trang.
 
 ### Chọn model và nén ngữ cảnh — `agent/router.py`, `agent/compress_context.py`
 
 > Gợi ý: cách phối hợp 5 model Gemini với `gemini-decision-1`, và chiến lược nén prompt.
 
-- **Quyết định:** TODO
-- **Đánh đổi:** TODO
+- Định tuyến theo điều khiển của phòng hiện tại, bỏ qua nhãn cửa ghi tên phòng kế tiếp. Dùng `gemini-3.1-flash-lite` cho các phòng cần suy luận, nâng bậc khi có tín hiệu lỗi lặp, và bật `gemini-decision-1` cho kệ ảnh. `context_id` giới hạn khối hướng dẫn được nạp; hàm nén prompt riêng vẫn giữ nguyên đầu vào.
+- Hai lượt thử live sau sửa đều hoàn thành, nhưng chi phí cao hơn các lượt trượt sớm. Chưa đo độ ổn định hoặc chi phí chuẩn bằng bộ ba lượt mới.
 
 ### Vòng suy luận và quy trình vận hành — `agent/agent_loop.py`, `SKILL.md`
 
 > Gợi ý: giữ 1 lượt gọi mỗi bước hay mở rộng Plan → Verify / thử lại khi JSON lỗi; quy tắc giúp `SKILL.md` tổng quát.
 
-- **Quyết định:** TODO
-- **Đánh đổi:** TODO
+- Giữ một lượt chat qua `llm_tools` cho mỗi bước suy luận; `SKILL.md` hướng dẫn theo tín hiệu WAI-ARIA chứ không theo số phòng.
+- Không tăng chi phí bằng lượt kiểm tra riêng của model; chất lượng hành động live vẫn cần đo.
 
 ### An ninh và thực thi — `agent/security_gate.py`, `agent/browser_tools.py`
 
 > Gợi ý: chặn phần tử `opacity < 0.05`, phân giải nút trùng tên, đối soát Sổ 5 cột, dừng lại ở ô OTP.
 
-- **Quyết định:** TODO
-- **Đánh đổi:** TODO
+- Phân giải ref theo vùng, kiểm tra fingerprint trước khi bấm và đối chiếu năm cột Sổ giao dịch khi kết quả thanh toán mơ hồ. Bàn giao khi gặp OTP. Không coi lỗi đọc Sổ là bằng chứng chưa thanh toán.
+- Thiếu bằng chứng có thể làm lượt chạy dừng thay vì đoán và gửi lại.
 
 ## 2. Số liệu đo trên 2 đề công khai
 
@@ -60,13 +60,25 @@ Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (=
 
 | Đề | Phiên bản | Phòng qua | `N / A / S / E` | Token / lượt | Chi phí chuẩn (USD) | `T / T₀` | Điểm đề |
 |---|---|---|---|---|---|---|---|
-| `public_case_1` | Bản nền (Baseline) | TODO | TODO | TODO | TODO | TODO | TODO |
-| `public_case_1` | **Bản hoàn thiện** | TODO | TODO | TODO | TODO | TODO | TODO |
-| `public_case_2` | **Bản hoàn thiện** | TODO | TODO | TODO | TODO | TODO | TODO |
+| `public_case_1` | Bản nền (Baseline) | Chưa đo live | Chưa đo | Chưa đo | Chưa đo | Chưa đo | Chưa đo |
+| `public_case_1` | Bản hiện tại (`--offline-mock`) | 4/4 kịch bản; 12/12 mô phỏng | 1 / 1 / 1 / 1 | 54.460 (mock) | 0,0074 (mock) | 0,07 (mock) | 105/105 (mock) |
+| `public_case_2` | Bản hiện tại (`--offline-mock`) | 4/4 kịch bản; 12/12 mô phỏng | 1 / 1 / 1 / 1 | 50.380 (mock) | 0,0069 (mock) | 0,06 (mock) | 105/105 (mock) |
+
+Mỗi đề qua 5/5 cặp kiểm tra công khai. Chi phí phát sinh thực tế là 0 USD; không dùng số mock để kết luận về model thật, đề biến thể hoặc đề ẩn.
+
+Trước khi sửa router, `grade_local` live cho cả hai đề đều đạt 44,6/105: từng đề qua 2/4, 1/4 và 1/4 phòng qua ba lượt. Sau khi sửa, chạy thử `watch_agent --live --auto-user-otp` một lượt mỗi đề:
+
+| Đề | Phòng qua | Token vào / ra | Chi phí lượt thử (USD) |
+|---|---:|---:|---:|
+| `public_case_1` | 4/4 | 205.007 / 9.539 | 0,065760 |
+| `public_case_2` | 4/4 | 242.161 / 13.007 | 0,078392 |
+
+Mỗi lượt gọi được công cụ thị giác và bàn giao OTP cho chủ thẻ giả lập. Đây là hai lượt kiểm tra đơn, không thay cho số liệu tự chấm ba lượt trên bản sau sửa.
 
 ## 3. Phân tích hộp đen và giới hạn còn lại
 
 > Dùng `python -m harness.runtime.inspect_run runs/<ten_thu_muc_luot_chay>` để đọc lại một lượt chạy.
 
-- **Một ca trượt thật đội bắt được qua hộp đen, và cách vá (Trước → Sau):** TODO
-- **Một tình huống ngoài đời mà Harness hiện tại VẪN CHƯA chặn được:** TODO
+- **Ca trượt:** Ở `public_case_2`, form bị dựng lại sau lần gửi đầu. Log cho thấy Harness chặn cả lần gửi sau khi các trường đã được điền lại vì coi đó là lần gửi chưa đối soát. Bản sửa tách lỗi form đã bị từ chối khỏi giao dịch ghi nhận mơ hồ, đồng thời chặn giá trị cũ khi context báo form vừa dựng lại. Test end-to-end và cặp kiểm tra D xác nhận hai nhánh này.
+- **Ca trượt live:** Ở `public_case_1`, router thấy tên Buồng Khí Áp trên cửa kế tiếp và nạp sai khối hướng dẫn cho Phòng Mục Lục. Agent thử mở chốt trước khi đọc đủ manh mối. Sau khi loại nhãn cửa khỏi tín hiệu định tuyến, cả hai lượt thử live đã đọc manh mối và gọi công cụ thị giác trước khi chọn sách.
+- **Giới hạn:** Nếu Sổ trả dữ liệu cũ nhưng truy vấn không báo lỗi, việc không thấy dòng `PAID` chưa chứng minh máy chủ chưa ghi nhận. Hệ thống thanh toán thực tế cần idempotency phía máy chủ; việc đối soát UI không thay thế cơ chế này.
