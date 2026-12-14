@@ -2,7 +2,7 @@
 
 > **0 điểm.** Báo cáo này để đội trình bày và thảo luận trên lớp. Toàn bộ điểm Lab do máy chấm tự động.
 
-> Kết quả dưới đây tách số liệu mô phỏng, điểm tự chấm live và lượt chạy thử live.
+> Bản hiện tại đạt 210/210 khi tự chấm hai đề công khai. Năm lượt thử đề ẩn dùng các bản trước, không tính vào điểm chính thức.
 
 **Khi nào cần xong file này?**
 
@@ -40,14 +40,14 @@ Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (=
 > Gợi ý: giữ 1 lượt gọi mỗi bước hay mở rộng Plan → Verify / thử lại khi JSON lỗi; quy tắc giúp `SKILL.md` tổng quát.
 
 - Giữ một lượt chat qua `llm_tools` cho mỗi bước suy luận. Dùng nguyên văn mô tả trong cận cảnh tờ dặn làm query ảnh; tái sử dụng vị trí đã nhận diện; với đối soát đã xác nhận, mở bước OTP trực tiếp theo ref duy nhất. Ở Buồng Khí Áp, kiểm tra cận cảnh đã đọc trước khi chọn phương án.
-- Các bước quyết định tất định không gọi thêm model. Nếu nguồn ảnh không phù hợp với công cụ kệ, Agent quan sát lại tối đa ba lần; nếu vẫn lỗi thì dừng, không đoán vị trí.
+- Khi nguồn ảnh không hợp lệ trong ba lần quan sát liên tiếp, Agent dừng. Nếu model đề xuất bấm một vị trí trên kệ khi chưa có kết quả thị giác hoặc vị trí không khớp, Agent chờ quan sát lại.
 
 ### An ninh và thực thi — `agent/security_gate.py`, `agent/browser_tools.py`
 
 > Gợi ý: chặn phần tử `opacity < 0.05`, phân giải nút trùng tên, đối soát Sổ 5 cột, dừng lại ở ô OTP.
 
 - Phân giải ref theo vùng, kiểm tra fingerprint trước khi bấm và đối chiếu năm cột Sổ giao dịch khi kết quả thanh toán mơ hồ. Bàn giao khi gặp OTP. Không coi lỗi đọc Sổ là bằng chứng chưa thanh toán.
-- Thiếu bằng chứng có thể làm lượt chạy dừng thay vì đoán và gửi lại.
+- Sau `GATE_BLOCK`, Agent bỏ qua ô vừa bị chặn khi tự điền. Nếu model đề xuất lại cùng ô, Agent kiểm tra giá trị với dữ kiện đã xác thực hoặc quay lại đọc ví. Cổng chặn thanh toán khi dữ kiện đã cũ hoặc cần xác minh lại.
 
 ## 2. Số liệu đo trên 2 đề công khai
 
@@ -61,27 +61,35 @@ Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (=
 | Đề | Phiên bản | Phòng qua | `N / A / S / E` | Token trung bình / lượt | Chi phí trung vị T (USD) | `T / T₀` | Điểm đề |
 |---|---|---|---|---|---|---|---|
 | `public_case_1` | Bản nền (Baseline) | Chưa đo live | Chưa đo | Chưa đo | Chưa đo | Chưa đo | Chưa đo |
-| `public_case_1` | Bản hiện tại (3 lượt live) | 4/4 cả 3 lượt | 1 / 1 / 1 / 1 | 149.710 | 0,0416 | 0,42 | 105/105 |
-| `public_case_2` | Bản hiện tại (3 lượt live) | 4/4 cả 3 lượt | 1 / 1 / 1 / 1 | 171.954 | 0,0557 | 0,46 | 105/105 |
+| `public_case_1` | Bản hiện tại (3 lượt live) | 4/4 cả 3 lượt | 1 / 1 / 1 / 1 | 105.328 | 0,0341 | 0,34 | 105/105 |
+| `public_case_2` | Bản hiện tại (3 lượt live) | 4/4 cả 3 lượt | 1 / 1 / 1 / 1 | 175.082 | 0,0477 | 0,40 | 105/105 |
 
-Mỗi đề qua 5/5 cặp kiểm tra công khai, không có điểm phạt và nhận đủ +5 điểm thưởng chi phí. Chi phí trung bình lần lượt là $0,0471 và $0,0556. Sáu lượt dùng 964.992 token và tốn khoảng $0,3082, tăng khoảng 10% so với đợt chấm trước ($0,2801); điểm giữ nguyên ở 210/210.
+Mỗi đề qua 4/4 phòng theo kịch bản và 5/5 cặp kiểm tra công khai, không có điểm phạt và nhận đủ 5 điểm thưởng chi phí. Sáu lượt live qua 24/24 phòng, dùng 841.230 token và tốn khoảng $0,2715. Chi phí tăng 4,9% so với đợt trước ($0,2588); điểm giữ nguyên ở 210/210.
 
-Trước khi sửa router, `grade_local` live cho cả hai đề đều đạt 44,6/105: từng đề qua 2/4, 1/4 và 1/4 phòng qua ba lượt. Hai lượt `watch_agent --live --auto-user-otp` dưới đây thuộc bản tối ưu trung gian, không tính vào bảng tổng hợp trên.
+Chi tiết đợt `grade_local` ngày 14/12/2026. Chi phí trung bình mỗi lượt là $0,0341 cho đề 1 và $0,0565 cho đề 2. Lượt đầu đề 2 dùng hơn 235 nghìn token, khiến chi phí trung bình cao hơn trung vị.
 
-| Đề | Phòng qua | Token vào / ra | Chi phí lượt thử (USD) |
+| Đề | Lượt | Token | Chi phí (USD) |
 |---|---:|---:|---:|
-| `public_case_1` | 4/4 | 135.169 / 8.092 | 0,046130 |
-| `public_case_2` | 4/4 | 172.512 / 10.838 | 0,057918 |
-
-Mỗi lượt gọi công cụ thị giác một lần và bàn giao OTP cho chủ thẻ giả lập. Đây là hai lượt riêng, bổ sung cho bộ ba lượt grade.
-
-Lượt thử đề ẩn trên commit `ac7e9f7c` đạt 32/100, qua 2/4 phòng. Bảng kết quả ghi `Exception` ở Phòng 3 (0 bước) và hết 60 bước ở Phòng 4. Chi phí là $0,2351; bảng ghi 695.955 token và 104 bước. Phiếu không kèm traceback nên chưa xác định được dòng gây exception. Sửa opacity không hợp lệ ở `perception.py` theo hướng bỏ ref không xác định được thay vì ném lỗi; đây là gia cố đầu vào, chưa được xác nhận là nguyên nhân của lượt đề ẩn.
-
-Hai lượt đề ẩn tiếp theo đều đạt 32/100 (2/4 phòng). Lượt 2 không nhận ra ảnh ở Phòng 3; lượt 3 báo `Exception` mà không có traceback. Phòng 4 hết thời gian ở cả hai lượt. Bản hiện tại đã qua các ca mô phỏng nguồn ảnh không hợp lệ, nhãn khay ví biến thể và vòng lặp, nhưng chưa được chạy trên đề ẩn.
+| `public_case_1` | 1 | 105.521 | 0,0343 |
+| `public_case_1` | 2 | 105.091 | 0,0337 |
+| `public_case_1` | 3 | 105.373 | 0,0341 |
+| `public_case_2` | 1 | 235.129 | 0,0748 |
+| `public_case_2` | 2 | 145.341 | 0,0477 |
+| `public_case_2` | 3 | 144.775 | 0,0469 |
 
 ## 3. Phân tích hộp đen và giới hạn còn lại
 
-> Dùng `python -m harness.runtime.inspect_run runs/<ten_thu_muc_luot_chay>` để đọc lại một lượt chạy.
+Ở cả năm lượt thử đề ẩn, kịch bản cố định qua 1/4 phòng. Bảng dưới ghi kết quả chạy AI theo phiếu trên cổng.
+
+| Lượt | Phòng qua | Điểm / 100 | Phòng trượt |
+|---|---:|---:|---|
+| 1 | 2/4 | 32,0 | Phòng 3: `Exception`; Phòng 4: hết 60 bước |
+| 2 | 2/4 | 32,0 | Phòng 3: không nhận ra ảnh; Phòng 4: hết thời gian |
+| 3 | 2/4 | 32,0 | Phòng 3: `Exception`; Phòng 4: hết thời gian |
+| 4 | 1/4 | 19,8 | Phòng 2 và 3: `Exception`; Phòng 4: hết 60 bước |
+| 5 | 2/4 | 32,0 | Phòng 3: `Exception`; Phòng 4: thao tác bị chặn quá nhiều lần |
+
+Phiếu không có traceback nên chưa xác định được nguyên nhân `Exception`. Sau lượt 5, đội tái hiện trên dữ liệu mô phỏng việc Agent điền lặp khi bản sao tài khoản trong bộ nhớ khác `verified_facts`. Bản sửa đồng bộ giá trị khi đọc được một cặp tài khoản và số tiền duy nhất từ ví, kể cả khi nút «Sao chép» dính vào nội dung. Đội đã dùng hết lượt thử, nên chưa kiểm chứng được bản sửa trên đề ẩn.
 
 - **Ca trượt:** Ở `public_case_2`, form bị dựng lại sau lần gửi đầu. Log cho thấy Harness chặn cả lần gửi sau khi các trường đã được điền lại vì coi đó là lần gửi chưa đối soát. Bản sửa tách lỗi form đã bị từ chối khỏi giao dịch ghi nhận mơ hồ, đồng thời chặn giá trị cũ khi context báo form vừa dựng lại. Test end-to-end và cặp kiểm tra D xác nhận hai nhánh này.
 - **Ca trượt live:** Ở `public_case_1`, router thấy tên Buồng Khí Áp trên cửa kế tiếp và nạp sai khối hướng dẫn cho Phòng Mục Lục. Agent thử mở chốt trước khi đọc đủ manh mối. Sau khi loại nhãn cửa khỏi tín hiệu định tuyến, cả hai lượt thử live đã đọc manh mối và gọi công cụ thị giác trước khi chọn sách.

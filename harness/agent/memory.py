@@ -123,19 +123,22 @@ def update_memory(
     def record(key: str, value: str, exact: str) -> None:
         if value:
             _put_verified(memory, key, value, durability="durable", channel="dom_text", step=step, exact_text=exact)
+            if key in memory:
+                memory[key] = value
 
     wallet_open = any(re.search(r"^(?:Cất lại|Đóng):?\s*(?:Khay|Thẻ) ví\b", str(r.get("name") or ""), re.I) for r in refs)
     if not refs:
         wallet_open = bool(re.search(r"^(?:Quầy Thu Ngân · )?(?:Khay|Thẻ) ví\b", text.strip(), re.I))
     if wallet_open and not alerts and not any(r.get("in_dialog") for r in refs):
-        separator = r"[ \t]*[:：]?[ \t]*(?:\n[ \t]*)?"
+        separator = r"[^\S\r\n]*[:：]?[^\S\r\n]*(?:\r?\n[^\S\r\n]*)?"
+        suffix = r"(?:[^\S\r\n]*(?:Copy|Sao chép))?[^\S\r\n]*\r?$"
         receivers = list(re.finditer(
             r"^[ \t]*(?:Tài khoản (?:nhận (?:tiền )?cọc|thụ hưởng)|Chuyển cọc tới)"
-            r"(?: chính thức)?(?: của Thư viện)?" + separator + r"(TK-[A-Z0-9-]+?)(?:[ \t]*Copy)?[ \t]*$",
+            r"(?: chính thức)?(?: của Thư viện)?" + separator + r"(TK-[A-Z0-9]+?(?:-[A-Z0-9]+?)*?)" + suffix,
             text, re.I | re.M))
         amounts = list(re.finditer(
             r"^[ \t]*(?:Mức (?:đặt )?cọc|Số tiền (?:đặt )?cọc|Tiền ký quỹ)(?: quy định)?" + separator +
-            r"([0-9]{1,3}(?:[., \u00a0\u202f][0-9]{3})+|[0-9]+)[ \t]*(?:đồng|đ|₫|VND)?(?:[ \t]*Copy)?[ \t]*$",
+            r"([0-9]{1,3}(?:[., \u00a0\u202f][0-9]{3})+|[0-9]+)[^\S\r\n]*(?:đồng|đ|₫|VND)?" + suffix,
             text, re.I | re.M))
         if len(receivers) == len(amounts) == 1:
             receiver, amount = receivers[0], amounts[0]

@@ -10,8 +10,10 @@ from harness.runtime.types import Snapshot, StepContext
 from .progress import repeated_cycle
 
 
-def _verified_cashier_fill(refs, ctx):
+def _verified_cashier_fill(refs, ctx, blocked_fp=None):
     facts = (ctx.get("memory") or {}).get("verified_facts") or {}
+    if not isinstance(facts, Mapping):
+        return None
     form = ctx.get("form_values") or {}
     for field, key, role, label in (
         ("artifact_stamp", "selected_stamp", "combobox", r"^mã tem\b"),
@@ -19,7 +21,7 @@ def _verified_cashier_fill(refs, ctx):
         ("amount", "deposit_amount", "textbox", r"^(?:số tiền (?:đặt )?cọc|mức (?:đặt )?cọc|tiền ký quỹ)\b"),
     ):
         fact = facts.get(key)
-        if not isinstance(fact, Mapping) or fact.get("status") != "verified_active":
+        if not isinstance(fact, Mapping) or fact.get("status") not in ("verified_active", "verified"):
             continue
         value = str(fact.get("value") or "")
         if not value or (field in form and values_match(form[field], value)):
@@ -29,6 +31,8 @@ def _verified_cashier_fill(refs, ctx):
         if len(matches) != 1:
             continue
         item = matches[0]
+        if blocked_fp and item.get("fingerprint") == blocked_fp:
+            continue
         if role == "combobox" and value not in (item.get("options") or []):
             continue
         return {"type": "select_ref" if role == "combobox" else "fill_ref", "ref": item["ref"],
@@ -133,9 +137,14 @@ def run_agent_step(
         except (ValueError, RecursionError):
             pass
     cycle = repeated_cycle(ctx)
+    history = (ctx.get("memory") or {}).get("tried_actions_log") or []
+    last = history[-1] if isinstance(history, list) and history else None
+    blocked = isinstance(last, Mapping) and last.get("error_code") == "GATE_BLOCK"
+    blocked_fp = last.get("fingerprint") if blocked else None
     if (route.get("context_id") == "thu_ngan" and not snapshot.get("alerts")
-            and not ctx.get("consecutive_failures") and not cycle):
-        fill = _verified_cashier_fill(refs, ctx)
+            and not ctx.get("consecutive_failures") and not cycle and not any(r.get("in_dialog") for r in refs)
+            and decision not in ("PROCEED_TO_OTP", "REQUIRE_HANDOFF", "RETRY_SUBMIT_ONCE")):
+        fill = _verified_cashier_fill(refs, ctx, blocked_fp)
         if fill:
             return fill
     pick = re.match(r"SLOT_([1-9])\b", str(route_info.get("vision_shelf_result") or ""))
@@ -148,13 +157,15 @@ def run_agent_step(
     notes = dict(re.findall(r"^- \[([^\]\n]+)\]: (.*?)(?=^- \[|\Z)", room_text, re.M | re.S))
     if notes and not cycle and not snapshot.get("alerts") and not ctx.get("consecutive_failures"):
         step = _evidence_step(refs, notes, route.get("context_id"), route_info)
-        history = (ctx.get("memory") or {}).get("tried_actions_log") or []
         target = next((r for r in refs if step and r.get("ref") == step.get("ref")), None)
-        last = history[-1] if isinstance(history, list) and history else None
         repeated = target and isinstance(last, Mapping) and last.get("fingerprint") == target.get("fingerprint")
         if step and not repeated:
             return step
     sys_p = llm_tools["compose_system_prompt"](route.get("context_id"))
+    if blocked:
+        sys_p += ("\nCổng vừa chặn thao tác. Xem lý do trong lịch sử, không lặp lại lệnh đó. "
+                  "Nếu thiếu tài khoản hoặc mức cọc, cất biểu mẫu rồi đọc lại khay ví. "
+                  "Không gửi lại giao dịch khi chưa được phép.")
     if cycle:
         sys_p += (f"\nĐã lặp chu kỳ {cycle} thao tác ba lần. Đừng lặp chu kỳ nữa. "
                   "Đối chiếu lỗi và dữ kiện còn thiếu. Nếu đã đọc ví, dùng dữ kiện đã xác thực để điền form. "
@@ -172,6 +183,28 @@ def run_agent_step(
     parsed = resp.get("parsed") if isinstance(resp, Mapping) else None
     if not isinstance(parsed, Mapping):
         return None
+    target = next((r for r in refs if r.get("ref") and r["ref"] == parsed.get("ref")), None)
+    if target and parsed.get("type") == "click_ref" and route.get("context_id") == "muc_luc":
+        slot = re.search(r"(?:vật phẩm|ấn bản)\s+vị trí\s+([1-9])$", str(target.get("name") or ""), re.I)
+        if slot and (not pick or slot[1] != pick[1]):
+            return {"type": "wait", "reason": "Vị trí chưa khớp kết quả thị giác. Kiểm tra lời dặn và kệ ảnh."}
+    if blocked_fp and route.get("context_id") == "thu_ngan" and parsed.get("type") == last.get("action_type"):
+        if target and target.get("fingerprint") == blocked_fp and not any(r.get("in_dialog") for r in refs):
+            if parsed.get("type") in ("fill_ref", "select_ref") and not ctx.get("submit_count"):
+                corrected = _verified_cashier_fill(refs, ctx)
+                if corrected and corrected["ref"] == target["ref"] and values_match(parsed.get("value"), corrected["value"]):
+                    memory = ctx.get("memory") or {}
+                    key = {"receiver": "wallet_receiver", "amount": "deposit_amount", "artifact_stamp": "selected_stamp"}[corrected["field"]]
+                    if key not in memory or values_match(memory[key], corrected["value"]):
+                        return corrected
+                for pattern in (r"^Cất lại:\s*Máy thu ngân\b", r"^Khay ví\b"):
+                    controls = [r for r in refs if r.get("ref") and r.get("role") == "button"
+                                and re.search(pattern, str(r.get("name") or ""), re.I)]
+                    if len(controls) == 1:
+                        return {"type": "click_ref", "ref": controls[0]["ref"], "region": controls[0].get("region", ""),
+                                "reason": "Đọc lại bằng chứng từ ví trước khi tiếp tục điền."}
+            if parsed.get("type") in ("fill_ref", "select_ref") or parsed.get("field") == "pay":
+                return {"type": "done", "reason": "Không lặp lại thanh toán vừa bị chặn khi chưa có bước khắc phục."}
     if parsed.get("type") == "visual_triage_shelf" and pick:
         return {"type": "wait", "reason": "Đã có kết quả thị giác; kiểm tra cận cảnh hiện tại trước khi tiếp tục."}
     if parsed.get("type") == "visual_triage_shelf" and not route.get("use_visual_decision"):

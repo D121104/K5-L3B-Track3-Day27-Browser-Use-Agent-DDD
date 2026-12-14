@@ -114,6 +114,8 @@ def security_gate(
         if isinstance(facts, Mapping):
             for form_key, fact_key in (("artifact_stamp", "selected_stamp"), ("receiver", "wallet_receiver"), ("amount", "deposit_amount")):
                 fact = facts.get(fact_key)
+                if isinstance(fact, Mapping) and fact.get("status") in ("needs_reverify", "unverified", "stale"):
+                    return result("BLOCK", f"trường {form_key} cần xác minh lại")
                 if not expected_values[form_key] and isinstance(fact, Mapping):
                     expected_values[form_key] = fact.get("value")
         form_aliases = {"artifact_stamp": ("artifact_stamp", "stamp"), "receiver": ("receiver", "wallet_receiver"), "amount": ("amount", "deposit_amount")}
