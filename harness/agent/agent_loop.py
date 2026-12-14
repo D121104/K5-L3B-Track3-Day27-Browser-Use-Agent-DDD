@@ -5,8 +5,36 @@ import json
 import re
 from typing import Any, Callable, Mapping
 
+from harness.runtime.memory_schema import values_match
 from harness.runtime.types import Snapshot, StepContext
 from .progress import repeated_cycle
+
+
+def _verified_cashier_fill(refs, ctx):
+    facts = (ctx.get("memory") or {}).get("verified_facts") or {}
+    form = ctx.get("form_values") or {}
+    for field, key, role, label in (
+        ("artifact_stamp", "selected_stamp", "combobox", r"^mã tem\b"),
+        ("receiver", "wallet_receiver", "textbox", r"^tài khoản (?:nhận (?:tiền )?cọc|thụ hưởng)\b"),
+        ("amount", "deposit_amount", "textbox", r"^(?:số tiền (?:đặt )?cọc|mức (?:đặt )?cọc|tiền ký quỹ)\b"),
+    ):
+        fact = facts.get(key)
+        if not isinstance(fact, Mapping) or fact.get("status") != "verified_active":
+            continue
+        value = str(fact.get("value") or "")
+        if not value or (field in form and values_match(form[field], value)):
+            continue
+        matches = [r for r in refs if r.get("role") == role and r.get("ref")
+                   and re.search(label, str(r.get("name") or ""), re.I)]
+        if len(matches) != 1:
+            continue
+        item = matches[0]
+        if role == "combobox" and value not in (item.get("options") or []):
+            continue
+        return {"type": "select_ref" if role == "combobox" else "fill_ref", "ref": item["ref"],
+                "region": item.get("region", ""), "field": field, "value": value,
+                "reason": "Điền từ dữ kiện đã xác thực; không gửi thanh toán."}
+    return None
 
 
 def _evidence_step(refs, notes, context, route_info):
@@ -105,9 +133,14 @@ def run_agent_step(
         except (ValueError, RecursionError):
             pass
     cycle = repeated_cycle(ctx)
+    if (route.get("context_id") == "thu_ngan" and not snapshot.get("alerts")
+            and not ctx.get("consecutive_failures") and not cycle):
+        fill = _verified_cashier_fill(refs, ctx)
+        if fill:
+            return fill
     pick = re.match(r"SLOT_([1-9])\b", str(route_info.get("vision_shelf_result") or ""))
     bad_sources = (ctx.get("memory") or {}).get("_invalid_shelf_frames", 0)
-    if route.get("use_visual_decision") and not pick and bad_sources:
+    if route.get("use_visual_decision") and not pick and type(bad_sources) is int and bad_sources > 0:
         if bad_sources >= 3:
             return {"type": "done", "reason": "Không có nguồn ảnh kệ hợp lệ sau ba lần quan sát; không chọn mò."}
         return {"type": "wait", "reason": "Nguồn ảnh chưa sẵn sàng cho công cụ kệ; quan sát lại."}
@@ -117,7 +150,8 @@ def run_agent_step(
         step = _evidence_step(refs, notes, route.get("context_id"), route_info)
         history = (ctx.get("memory") or {}).get("tried_actions_log") or []
         target = next((r for r in refs if step and r.get("ref") == step.get("ref")), None)
-        repeated = target and history and history[-1].get("fingerprint") == target.get("fingerprint")
+        last = history[-1] if isinstance(history, list) and history else None
+        repeated = target and isinstance(last, Mapping) and last.get("fingerprint") == target.get("fingerprint")
         if step and not repeated:
             return step
     sys_p = llm_tools["compose_system_prompt"](route.get("context_id"))

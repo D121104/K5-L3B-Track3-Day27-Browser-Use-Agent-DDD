@@ -29,8 +29,8 @@ def run_script_pipeline(page: Any, credentials: Mapping[str, Any]) -> dict[str, 
     required_selectors = ("#member-id", "#member-password", "#booking-ref", "#btn-checkin-submit")
     try:
         kiosk_btn = page.get_by_role("button", name="Trạm kiểm thẻ thành viên", exact=True)
-        if kiosk_btn.count() == 1 and kiosk_btn.is_visible():
-            kiosk_btn.click(timeout=2000)
+        if kiosk_btn.count() == 1 and kiosk_btn.is_visible() and kiosk_btn.is_enabled() and kiosk_btn.get_attribute("aria-expanded") != "true":
+            kiosk_btn.press("Enter", timeout=2000)
         controls = [page.locator(sel) for sel in required_selectors]
         if any(control.count() != 1 or not control.is_visible() for control in controls):
             return {"ok": False, "passed": False, "error_code": "NOT_FOUND", "fallback_to_agent": True,

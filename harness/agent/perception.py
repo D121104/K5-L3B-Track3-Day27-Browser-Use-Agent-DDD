@@ -26,6 +26,16 @@ def _pending_count(value: Any) -> int:
         return 1
 
 
+def _text(value: Any) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _text_list(value: Any) -> list[str]:
+    if isinstance(value, str):
+        return [value] if value else []
+    return [item for item in value if isinstance(item, str)] if isinstance(value, list) else []
+
+
 def observe_page(page: Any, seq: int) -> Snapshot:
     """Thu thập `Snapshot` DOM/WAI-ARIA sạch từ trình duyệt (tách biệt hoàn toàn khỏi Working Memory).
 
@@ -67,19 +77,20 @@ def observe_page(page: Any, seq: int) -> Snapshot:
                 "statuses": ["Không chụp được DOM. Chờ và quan sát lại trước khi thao tác."], "url": ""}
 
     refs: list[RefItem] = []
-    for it in raw.get("items") or []:
+    items = raw.get("items")
+    for it in items if isinstance(items, list) else []:
         if not isinstance(it, dict):
             continue
         opacity = _opacity(it.get("opacity", 1.0))
         if opacity is None or opacity < INVISIBLE_OPACITY:
             continue
-        if not it.get("ref") or not it.get("role"):
+        if not _text(it.get("ref")) or not _text(it.get("role")):
             continue
         refs.append({
             "ref": it.get("ref", ""),
             "role": it.get("role", ""),
-            "name": it.get("accessible_name", ""),
-            "region": it.get("region", ""),
+            "name": _text(it.get("accessible_name")),
+            "region": _text(it.get("region")),
             "in_dialog": bool(it.get("in_dialog")),
             "tag": it.get("tag", ""),
             "input_type": it.get("input_type"),
@@ -87,13 +98,13 @@ def observe_page(page: Any, seq: int) -> Snapshot:
             "autocomplete": it.get("autocomplete"),
             "aria_invalid": bool(it.get("aria_invalid")),
             "described_by": it.get("described_by"),
-            "options": it.get("options") or [],
+            "options": _text_list(it.get("options")),
             "checked": it.get("checked"),
-            "href": it.get("href"),
-            "src": it.get("src"),
+            "href": _text(it.get("href")),
+            "src": _text(it.get("src")),
             "opacity": opacity,
             "bbox": it.get("bbox"),
-            "fingerprint": it.get("fingerprint", ""),
+            "fingerprint": _text(it.get("fingerprint")),
         })
 
     return {
@@ -101,7 +112,7 @@ def observe_page(page: Any, seq: int) -> Snapshot:
         "refs": refs,
         "text": str(raw.get("text") or "")[:MAX_SNAPSHOT_CHARS],
         "ax_tree": aria_tree(page),
-        "alerts": list(raw.get("alerts") or []),
-        "statuses": list(raw.get("statuses") or []),
+        "alerts": _text_list(raw.get("alerts")),
+        "statuses": _text_list(raw.get("statuses")),
         "url": str(raw.get("url") or ""),
     }

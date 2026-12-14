@@ -7,6 +7,8 @@ from typing import Any, Mapping
 from harness.runtime.memory_schema import ensure_memory_structure
 from harness.runtime.types import Snapshot
 
+from .targets import shelf_images
+
 
 def _read_page_events(memory: Mapping[str, Any], ctx: Mapping[str, Any] | None = None) -> dict[str, bool]:
     """Đọc 3 cờ chuyển trạng thái DOM khách quan (`room_changed`, `alert_appeared`, `form_rebuilt`)."""
@@ -105,13 +107,15 @@ def update_memory(
     alerts = list(snapshot.get("alerts") or [])
     statuses = list(snapshot.get("statuses") or [])
     evidence_text = "\n".join([text, *map(str, statuses), *(str(r.get("name") or "") for r in refs if isinstance(r, Mapping))])
-    step = int((ctx or {}).get("step_index") or 0)
+    step = (ctx or {}).get("step_index")
+    step = step if type(step) is int and step >= 0 else 0
     events = _read_page_events(memory, ctx)
     lower = evidence_text.casefold()
-    sources = [str(r.get("src") or "") for r in refs if r.get("role") == "img"
-               and re.search(r"vị trí \d$", str(r.get("name") or ""), re.I)]
+    sources = [str(r.get("src") or "") for r in shelf_images(snapshot)]
     if sources and any(not re.fullmatch(r"/(?!/)[^\\\s]+", src) for src in sources):
-        previous = 0 if events["room_changed"] else memory.get("_invalid_shelf_frames", 0)
+        previous = memory.get("_invalid_shelf_frames")
+        if events["room_changed"] or type(previous) is not int or previous < 0:
+            previous = 0
         memory["_invalid_shelf_frames"] = previous + 1
     else:
         memory.pop("_invalid_shelf_frames", None)

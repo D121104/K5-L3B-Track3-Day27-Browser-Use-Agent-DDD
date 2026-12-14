@@ -1,12 +1,12 @@
 """Mô-đun [4] — Định tuyến 5 model Gemini, cắt khối `SKILL.md` & bật thị giác kệ ảnh (`harness/agent/router.py`)."""
 from __future__ import annotations
 
-import re
 from harness.runtime.models_catalog import cheapest_chat_model
 from harness.runtime.types import ModelRoute, Snapshot, StepContext
 
 
 from .progress import repeated_cycle
+from .targets import shelf_images
 
 
 def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
@@ -33,15 +33,14 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
       `reasoning_effort`, và có cắt `context_id` trong `harness/SKILL.md` để giảm ~50% token hay không.
     """
     refs = snapshot.get("refs") or []
-    img_refs = [r for r in refs if r.get("role") == "img"]
     has_alert = bool(snapshot.get("alerts"))
     has_otp_input = any(r.get("autocomplete") == "one-time-code" for r in refs)
-    failures = int(ctx.get("consecutive_failures") or 0)
+    failures = ctx.get("consecutive_failures")
+    failures = failures if type(failures) is int and failures >= 0 else 0
     upgrade_requested = bool(ctx.get("weak_requested_upgrade")) or bool(repeated_cycle(ctx))
 
-    shelf_slots = [re.search(r"vị trí ([1-9])$", str(r.get("name") or ""), re.I) for r in img_refs]
-    positions = sorted(int(match[1]) for match in shelf_slots if match)
-    shelf_visible = len(positions) >= 4 and positions == list(range(1, len(positions) + 1))
+    slots = sorted((image.get("name") or "").rsplit(" ", 1)[-1].strip() for image in shelf_images(snapshot))
+    shelf_visible = 4 <= len(slots) <= 9 and slots == [str(i) for i in range(1, len(slots) + 1)]
     names = " ".join(
         name for ref in refs
         if not (name := str(ref.get("name") or "").strip().casefold()).startswith("cửa ")
