@@ -1,6 +1,7 @@
 """Mô-đun [4] — Định tuyến 5 model Gemini, cắt khối `SKILL.md` & bật thị giác kệ ảnh (`harness/agent/router.py`)."""
 from __future__ import annotations
 
+import re
 from harness.runtime.models_catalog import cheapest_chat_model
 from harness.runtime.types import ModelRoute, Snapshot, StepContext
 
@@ -35,7 +36,9 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
     failures = int(ctx.get("consecutive_failures") or 0)
     upgrade_requested = bool(ctx.get("weak_requested_upgrade"))
 
-    shelf_visible = len(img_refs) >= 4
+    shelf_slots = [re.search(r"vị trí ([1-9])$", str(r.get("name") or ""), re.I) for r in img_refs]
+    positions = sorted(int(match[1]) for match in shelf_slots if match)
+    shelf_visible = len(positions) >= 4 and positions == list(range(1, len(positions) + 1))
     names = " ".join(
         name for ref in refs
         if not (name := str(ref.get("name") or "").strip().casefold()).startswith("cửa ")

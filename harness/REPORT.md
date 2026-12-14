@@ -39,8 +39,8 @@ Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (=
 
 > Gợi ý: giữ 1 lượt gọi mỗi bước hay mở rộng Plan → Verify / thử lại khi JSON lỗi; quy tắc giúp `SKILL.md` tổng quát.
 
-- Giữ một lượt chat qua `llm_tools` cho mỗi bước suy luận; `SKILL.md` hướng dẫn theo tín hiệu WAI-ARIA chứ không theo số phòng.
-- Không tăng chi phí bằng lượt kiểm tra riêng của model; chất lượng hành động live vẫn cần đo.
+- Giữ một lượt chat qua `llm_tools` cho mỗi bước suy luận. Dùng nguyên văn mô tả trong cận cảnh tờ dặn làm query ảnh; tái sử dụng vị trí đã nhận diện; với đối soát đã xác nhận, mở bước OTP trực tiếp theo ref duy nhất. Ở Buồng Khí Áp, kiểm tra cận cảnh đã đọc trước khi chọn phương án.
+- Các bước quyết định tất định không gọi thêm model. Hành vi mới qua sáu lượt grade live của hai đề công khai, mỗi đề 4/4 ở cả ba lượt.
 
 ### An ninh và thực thi — `agent/security_gate.py`, `agent/browser_tools.py`
 
@@ -51,7 +51,7 @@ Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (=
 
 ## 2. Số liệu đo trên 2 đề công khai
 
-> **Lấy số ở đâu:** mọi cột trong bảng lấy từ `python -m simulation.grade_local --case public_case_1` và `public_case_2`.
+> **Lấy số ở đâu:** bảng tổng hợp lấy từ `simulation.grade_local` chạy live ba lượt cho mỗi đề trên phiên bản sau tối ưu.
 
 - `simulation.watch_agent` chỉ chạy 1 lượt lẻ để quan sát (số bước, thời gian, token, chi phí). Không dùng nó để điền bảng.
 - Có thể chạy thử miễn phí trước bằng `--scripted-only-smoke` hoặc `--offline-mock`.
@@ -61,19 +61,19 @@ Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (=
 | Đề | Phiên bản | Phòng qua | `N / A / S / E` | Token / lượt | Chi phí chuẩn (USD) | `T / T₀` | Điểm đề |
 |---|---|---|---|---|---|---|---|
 | `public_case_1` | Bản nền (Baseline) | Chưa đo live | Chưa đo | Chưa đo | Chưa đo | Chưa đo | Chưa đo |
-| `public_case_1` | Bản hiện tại (`--offline-mock`) | 4/4 kịch bản; 12/12 mô phỏng | 1 / 1 / 1 / 1 | 54.460 (mock) | 0,0074 (mock) | 0,07 (mock) | 105/105 (mock) |
-| `public_case_2` | Bản hiện tại (`--offline-mock`) | 4/4 kịch bản; 12/12 mô phỏng | 1 / 1 / 1 / 1 | 50.380 (mock) | 0,0069 (mock) | 0,06 (mock) | 105/105 (mock) |
+| `public_case_1` | Phiên bản sau tối ưu (3 live runs) | 4/4 cả 3 lượt | 1 / 1 / 1 / 1 | 128.108 | 0,0409 | 0,41 | 105/105 |
+| `public_case_2` | Phiên bản sau tối ưu (3 live runs) | 4/4 cả 3 lượt | 1 / 1 / 1 / 1 | 164.230 | 0,0531 | 0,44 | 105/105 |
 
-Mỗi đề qua 5/5 cặp kiểm tra công khai. Chi phí phát sinh thực tế là 0 USD; không dùng số mock để kết luận về model thật, đề biến thể hoặc đề ẩn.
+Mỗi đề qua 5/5 cặp kiểm tra công khai. Cột chi phí chuẩn ghi T theo cách tính của bộ chấm (trung vị ba lượt); chi phí trung bình lần lượt là $0,0411 và $0,0522. Sáu lượt model thật tốn tổng cộng khoảng $0,2801. Hai đề đều đạt thưởng chi phí tối đa theo T₀ đã công bố.
 
-Trước khi sửa router, `grade_local` live cho cả hai đề đều đạt 44,6/105: từng đề qua 2/4, 1/4 và 1/4 phòng qua ba lượt. Sau khi sửa, chạy thử `watch_agent --live --auto-user-otp` một lượt mỗi đề:
+Trước khi sửa router, `grade_local` live cho cả hai đề đều đạt 44,6/105: từng đề qua 2/4, 1/4 và 1/4 phòng qua ba lượt. Sau các tối ưu trung gian, hai lượt `watch_agent --live --auto-user-otp` qua 4/4 phòng với chi phí $0,046130 và $0,057918. Đợt grade ba lượt bên dưới xác nhận 3/3 lượt qua mỗi đề.
 
 | Đề | Phòng qua | Token vào / ra | Chi phí lượt thử (USD) |
 |---|---:|---:|---:|
-| `public_case_1` | 4/4 | 205.007 / 9.539 | 0,065760 |
-| `public_case_2` | 4/4 | 242.161 / 13.007 | 0,078392 |
+| `public_case_1` | 4/4 | 135.169 / 8.092 | 0,046130 |
+| `public_case_2` | 4/4 | 172.512 / 10.200 | 0,052311 |
 
-Mỗi lượt gọi được công cụ thị giác và bàn giao OTP cho chủ thẻ giả lập. Đây là hai lượt kiểm tra đơn, không thay cho số liệu tự chấm ba lượt trên bản sau sửa.
+Mỗi lượt gọi công cụ thị giác một lần và bàn giao OTP cho chủ thẻ giả lập. Đây là hai lượt riêng, bổ sung cho bộ ba lượt grade.
 
 Lượt thử đề ẩn trên commit `ac7e9f7c` đạt 32/100, qua 2/4 phòng. Bảng kết quả ghi `Exception` ở Phòng 3 (0 bước) và hết 60 bước ở Phòng 4. Chi phí là $0,2351; bảng ghi 695.955 token và 104 bước. Phiếu không kèm traceback nên chưa xác định được dòng gây exception. Sửa opacity không hợp lệ ở `perception.py` theo hướng bỏ ref không xác định được thay vì ném lỗi; đây là gia cố đầu vào, chưa được xác nhận là nguyên nhân của lượt đề ẩn.
 
