@@ -6,6 +6,9 @@ from harness.runtime.models_catalog import cheapest_chat_model
 from harness.runtime.types import ModelRoute, Snapshot, StepContext
 
 
+from .progress import repeated_cycle
+
+
 def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
     """Chọn model Gemini từ `harness/runtime/config/models_allowed.json`, khối `context_id` và cờ thị giác `use_visual_decision`.
 
@@ -34,7 +37,7 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
     has_alert = bool(snapshot.get("alerts"))
     has_otp_input = any(r.get("autocomplete") == "one-time-code" for r in refs)
     failures = int(ctx.get("consecutive_failures") or 0)
-    upgrade_requested = bool(ctx.get("weak_requested_upgrade"))
+    upgrade_requested = bool(ctx.get("weak_requested_upgrade")) or bool(repeated_cycle(ctx))
 
     shelf_slots = [re.search(r"vị trí ([1-9])$", str(r.get("name") or ""), re.I) for r in img_refs]
     positions = sorted(int(match[1]) for match in shelf_slots if match)
@@ -44,10 +47,11 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
         if not (name := str(ref.get("name") or "").strip().casefold()).startswith("cửa ")
         and ref.get("role") != "link"
     )
-    if shelf_visible or any(x in names for x in ("ngăn thẻ", "tờ dặn", "chốt khóa đồng", "bánh số")):
-        context_id = "muc_luc"
-    elif has_otp_input or any(x in names for x in ("thu ngân", "thanh toán", "đặt cọc", "sổ giao dịch", "khay ví")):
+    if has_otp_input or any(x in names for x in ("thu ngân", "thanh toán", "đặt cọc", "sổ giao dịch", "khay ví", "tiền cọc", "thụ hưởng")):
         context_id = "thu_ngan"
+        shelf_visible = False
+    elif shelf_visible or any(x in names for x in ("ngăn thẻ", "tờ dặn", "chốt khóa đồng", "bánh số")):
+        context_id = "muc_luc"
     elif any(x in names for x in ("trạm kiểm thẻ", "mã thành viên", "booking", "đăng nhập nhận sách")):
         context_id = "tien_sanh"
     elif any(x in names for x in ("hồ sơ", "quy chế", "khí áp", "tủ kính")):

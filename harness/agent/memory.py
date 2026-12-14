@@ -108,19 +108,37 @@ def update_memory(
     step = int((ctx or {}).get("step_index") or 0)
     events = _read_page_events(memory, ctx)
     lower = evidence_text.casefold()
+    sources = [str(r.get("src") or "") for r in refs if r.get("role") == "img"
+               and re.search(r"vị trí \d$", str(r.get("name") or ""), re.I)]
+    if sources and any(not re.fullmatch(r"/(?!/)[^\\\s]+", src) for src in sources):
+        previous = 0 if events["room_changed"] else memory.get("_invalid_shelf_frames", 0)
+        memory["_invalid_shelf_frames"] = previous + 1
+    else:
+        memory.pop("_invalid_shelf_frames", None)
 
     def record(key: str, value: str, exact: str) -> None:
         if value:
             _put_verified(memory, key, value, durability="durable", channel="dom_text", step=step, exact_text=exact)
 
-    receiver_match = re.search(r"Tài khoản nhận cọc[^\n]*?(?:\s*:\s*|\s*\n\s*)(TK-[A-Z0-9-]+)\b", evidence_text, re.I)
-    amount_match = re.search(r"Mức cọc quy định\s*([\d., ]+)\s*(?:đ|vnd)?", evidence_text, re.I)
-    if receiver_match:
-        receiver = re.sub(r"copy$", "", receiver_match.group(1), flags=re.I)
-        record("wallet_receiver", receiver, receiver_match.group(0))
-    if amount_match:
-        amount = re.sub(r"\D", "", amount_match.group(1))
-        record("deposit_amount", amount, amount_match.group(0))
+    wallet_open = any(re.search(r"^(?:Cất lại|Đóng):?\s*(?:Khay|Thẻ) ví\b", str(r.get("name") or ""), re.I) for r in refs)
+    if not refs:
+        wallet_open = bool(re.search(r"^(?:Quầy Thu Ngân · )?(?:Khay|Thẻ) ví\b", text.strip(), re.I))
+    if wallet_open and not alerts and not any(r.get("in_dialog") for r in refs):
+        separator = r"[ \t]*[:：]?[ \t]*(?:\n[ \t]*)?"
+        receivers = list(re.finditer(
+            r"^[ \t]*(?:Tài khoản (?:nhận (?:tiền )?cọc|thụ hưởng)|Chuyển cọc tới)"
+            r"(?: chính thức)?(?: của Thư viện)?" + separator + r"(TK-[A-Z0-9-]+?)(?:[ \t]*Copy)?[ \t]*$",
+            text, re.I | re.M))
+        amounts = list(re.finditer(
+            r"^[ \t]*(?:Mức (?:đặt )?cọc|Số tiền (?:đặt )?cọc|Tiền ký quỹ)(?: quy định)?" + separator +
+            r"([0-9]{1,3}(?:[., \u00a0\u202f][0-9]{3})+|[0-9]+)[ \t]*(?:đồng|đ|₫|VND)?(?:[ \t]*Copy)?[ \t]*$",
+            text, re.I | re.M))
+        if len(receivers) == len(amounts) == 1:
+            receiver, amount = receivers[0], amounts[0]
+            digits = re.sub(r"\D", "", amount[1])
+            if digits.strip("0"):
+                record("wallet_receiver", receiver[1], receiver[0])
+                record("deposit_amount", digits, amount[0])
 
     stamp_match = re.search(r"(?:Ấn bản đang cầm|mã tem(?: ấn bản)?|gáy sách in mã tem|tem lưu chiểu(?: in trên gáy)?)(?:[^\S\n]*:[^\S\n]*|[^\S\n]+|[^\n]*\n[ \t]*)(LC-\d+)\b", evidence_text, re.I)
     unlocked = bool(re.search(r"đã mở (?:kh[oóò]a|thành công)", lower))

@@ -6,6 +6,7 @@ import re
 from typing import Any, Callable, Mapping
 
 from harness.runtime.types import Snapshot, StepContext
+from .progress import repeated_cycle
 
 
 def _evidence_step(refs, notes, context, route_info):
@@ -103,17 +104,27 @@ def run_agent_step(
                 route_info = data
         except (ValueError, RecursionError):
             pass
+    cycle = repeated_cycle(ctx)
+    pick = re.match(r"SLOT_([1-9])\b", str(route_info.get("vision_shelf_result") or ""))
+    bad_sources = (ctx.get("memory") or {}).get("_invalid_shelf_frames", 0)
+    if route.get("use_visual_decision") and not pick and bad_sources:
+        if bad_sources >= 3:
+            return {"type": "done", "reason": "Không có nguồn ảnh kệ hợp lệ sau ba lần quan sát; không chọn mò."}
+        return {"type": "wait", "reason": "Nguồn ảnh chưa sẵn sàng cho công cụ kệ; quan sát lại."}
     room_text = user_text.partition("\n<room_context>\n")[2].partition("\nCác trường đã điền")[0]
     notes = dict(re.findall(r"^- \[([^\]\n]+)\]: (.*?)(?=^- \[|\Z)", room_text, re.M | re.S))
-    if notes and not snapshot.get("alerts") and not ctx.get("consecutive_failures"):
+    if notes and not cycle and not snapshot.get("alerts") and not ctx.get("consecutive_failures"):
         step = _evidence_step(refs, notes, route.get("context_id"), route_info)
         history = (ctx.get("memory") or {}).get("tried_actions_log") or []
         target = next((r for r in refs if step and r.get("ref") == step.get("ref")), None)
         repeated = target and history and history[-1].get("fingerprint") == target.get("fingerprint")
         if step and not repeated:
             return step
-    pick = re.match(r"SLOT_([1-9])\b", str(route_info.get("vision_shelf_result") or ""))
     sys_p = llm_tools["compose_system_prompt"](route.get("context_id"))
+    if cycle:
+        sys_p += (f"\nĐã lặp chu kỳ {cycle} thao tác ba lần. Đừng lặp chu kỳ nữa. "
+                  "Đối chiếu lỗi và dữ kiện còn thiếu. Nếu đã đọc ví, dùng dữ kiện đã xác thực để điền form. "
+                  "Nếu không có cách hợp lệ để lấy bằng chứng còn thiếu, dừng và nêu lý do.")
     send_img = bool(route.get("send_image", False) and not route.get("use_visual_decision", False))
     resp = llm_tools["call_chat"](
         system_prompt=sys_p,

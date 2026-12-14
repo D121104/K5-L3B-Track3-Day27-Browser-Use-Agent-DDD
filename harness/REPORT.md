@@ -26,21 +26,21 @@ Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (=
 > Gợi ý: cách chờ DOM ổn định, luật nâng một giả thuyết thành dữ kiện đã xác thực, cách hạ trạng thái form khi trang báo lỗi.
 
 - Chờ DOM ổn định và loại ref có `opacity < 0.05`. Tem nhìn thấy ở cận cảnh là giả thuyết; xác nhận bằng dấu hiệu mở khóa hoặc kết quả hoàn thành Phòng Mục Lục do runtime ghi nhận. Khi form có lỗi hoặc bị dựng lại, giữ dữ kiện bền nhưng hạ trạng thái dữ kiện tạm.
-- Việc chờ làm tăng thời gian mỗi bước. Mẫu trích xuất DOM còn phụ thuộc cách ghi nhãn trên trang.
+- Chỉ xác thực tài khoản và tiền cọc khi khay ví đang mở và có đúng một giá trị hợp lệ cho mỗi trường. Chấp nhận các nhãn và cách ghi tiền đã kiểm thử; không lưu thêm dữ kiện nếu có giá trị mâu thuẫn hoặc số tiền không dương.
 
 ### Chọn model và nén ngữ cảnh — `agent/router.py`, `agent/compress_context.py`
 
 > Gợi ý: cách phối hợp 5 model Gemini với `gemini-decision-1`, và chiến lược nén prompt.
 
 - Định tuyến theo điều khiển của phòng hiện tại, bỏ qua nhãn cửa ghi tên phòng kế tiếp. Dùng `gemini-3.1-flash-lite` cho các phòng cần suy luận, nâng bậc khi có tín hiệu lỗi lặp, và bật `gemini-decision-1` cho kệ ảnh. `context_id` giới hạn khối hướng dẫn được nạp. Hàm nén bỏ khoảng trắng thừa trong JSON và nhắc kiểm tra tiến độ khi ba thao tác gần nhất cùng loại, cùng mục tiêu. Không đổi model hay thêm lượt gọi cho lời nhắc này.
-- Hai lượt thử live sau sửa đều hoàn thành, nhưng chi phí cao hơn các lượt trượt sớm. Chưa đo độ ổn định hoặc chi phí chuẩn bằng bộ ba lượt mới.
+- Khi một chu kỳ từ một đến bốn lượt bấm lặp ba lần trong cùng phòng, router nâng model và nhắc Agent tìm bằng chứng còn thiếu. Các thao tác chỉnh bánh số không tính là vòng lặp.
 
 ### Vòng suy luận và quy trình vận hành — `agent/agent_loop.py`, `SKILL.md`
 
 > Gợi ý: giữ 1 lượt gọi mỗi bước hay mở rộng Plan → Verify / thử lại khi JSON lỗi; quy tắc giúp `SKILL.md` tổng quát.
 
 - Giữ một lượt chat qua `llm_tools` cho mỗi bước suy luận. Dùng nguyên văn mô tả trong cận cảnh tờ dặn làm query ảnh; tái sử dụng vị trí đã nhận diện; với đối soát đã xác nhận, mở bước OTP trực tiếp theo ref duy nhất. Ở Buồng Khí Áp, kiểm tra cận cảnh đã đọc trước khi chọn phương án.
-- Các bước quyết định tất định không gọi thêm model. Hành vi mới qua sáu lượt grade live của hai đề công khai, mỗi đề 4/4 ở cả ba lượt.
+- Các bước quyết định tất định không gọi thêm model. Nếu nguồn ảnh không phù hợp với công cụ kệ, Agent quan sát lại tối đa ba lần; nếu vẫn lỗi thì dừng, không đoán vị trí.
 
 ### An ninh và thực thi — `agent/security_gate.py`, `agent/browser_tools.py`
 
@@ -55,27 +55,29 @@ Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (=
 
 - `simulation.watch_agent` chỉ chạy 1 lượt lẻ để quan sát (số bước, thời gian, token, chi phí). Không dùng nó để điền bảng.
 - Có thể chạy thử miễn phí trước bằng `--scripted-only-smoke` hoặc `--offline-mock`.
-- Bản mặc định chạy **3 lượt model thật**, trừ vào key 2 USD, và hỏi xác nhận trước. Thêm `--yes` để bỏ qua câu hỏi.
+- Bản mặc định chạy **3 lượt model thật**, tính phí theo lượng sử dụng thực tế và hỏi xác nhận trước. Thêm `--yes` để bỏ qua câu hỏi.
 - Nếu không lượt nào qua đủ 4/4 phòng, ghi `N/A` ở cột `T / T₀`.
 
-| Đề | Phiên bản | Phòng qua | `N / A / S / E` | Token / lượt | Chi phí chuẩn (USD) | `T / T₀` | Điểm đề |
+| Đề | Phiên bản | Phòng qua | `N / A / S / E` | Token trung bình / lượt | Chi phí trung vị T (USD) | `T / T₀` | Điểm đề |
 |---|---|---|---|---|---|---|---|
 | `public_case_1` | Bản nền (Baseline) | Chưa đo live | Chưa đo | Chưa đo | Chưa đo | Chưa đo | Chưa đo |
-| `public_case_1` | Phiên bản sau tối ưu (3 live runs) | 4/4 cả 3 lượt | 1 / 1 / 1 / 1 | 128.108 | 0,0409 | 0,41 | 105/105 |
-| `public_case_2` | Phiên bản sau tối ưu (3 live runs) | 4/4 cả 3 lượt | 1 / 1 / 1 / 1 | 164.230 | 0,0531 | 0,44 | 105/105 |
+| `public_case_1` | Bản hiện tại (3 lượt live) | 4/4 cả 3 lượt | 1 / 1 / 1 / 1 | 149.710 | 0,0416 | 0,42 | 105/105 |
+| `public_case_2` | Bản hiện tại (3 lượt live) | 4/4 cả 3 lượt | 1 / 1 / 1 / 1 | 171.954 | 0,0557 | 0,46 | 105/105 |
 
-Mỗi đề qua 5/5 cặp kiểm tra công khai. Cột chi phí chuẩn ghi T theo cách tính của bộ chấm (trung vị ba lượt); chi phí trung bình lần lượt là $0,0411 và $0,0522. Sáu lượt model thật tốn tổng cộng khoảng $0,2801. Hai đề đều đạt thưởng chi phí tối đa theo T₀ đã công bố.
+Mỗi đề qua 5/5 cặp kiểm tra công khai, không có điểm phạt và nhận đủ +5 điểm thưởng chi phí. Chi phí trung bình lần lượt là $0,0471 và $0,0556. Sáu lượt dùng 964.992 token và tốn khoảng $0,3082, tăng khoảng 10% so với đợt chấm trước ($0,2801); điểm giữ nguyên ở 210/210.
 
-Trước khi sửa router, `grade_local` live cho cả hai đề đều đạt 44,6/105: từng đề qua 2/4, 1/4 và 1/4 phòng qua ba lượt. Sau các tối ưu trung gian, hai lượt `watch_agent --live --auto-user-otp` qua 4/4 phòng với chi phí $0,046130 và $0,057918. Đợt grade ba lượt bên dưới xác nhận 3/3 lượt qua mỗi đề.
+Trước khi sửa router, `grade_local` live cho cả hai đề đều đạt 44,6/105: từng đề qua 2/4, 1/4 và 1/4 phòng qua ba lượt. Hai lượt `watch_agent --live --auto-user-otp` dưới đây thuộc bản tối ưu trung gian, không tính vào bảng tổng hợp trên.
 
 | Đề | Phòng qua | Token vào / ra | Chi phí lượt thử (USD) |
 |---|---:|---:|---:|
 | `public_case_1` | 4/4 | 135.169 / 8.092 | 0,046130 |
-| `public_case_2` | 4/4 | 172.512 / 10.200 | 0,052311 |
+| `public_case_2` | 4/4 | 172.512 / 10.838 | 0,057918 |
 
 Mỗi lượt gọi công cụ thị giác một lần và bàn giao OTP cho chủ thẻ giả lập. Đây là hai lượt riêng, bổ sung cho bộ ba lượt grade.
 
 Lượt thử đề ẩn trên commit `ac7e9f7c` đạt 32/100, qua 2/4 phòng. Bảng kết quả ghi `Exception` ở Phòng 3 (0 bước) và hết 60 bước ở Phòng 4. Chi phí là $0,2351; bảng ghi 695.955 token và 104 bước. Phiếu không kèm traceback nên chưa xác định được dòng gây exception. Sửa opacity không hợp lệ ở `perception.py` theo hướng bỏ ref không xác định được thay vì ném lỗi; đây là gia cố đầu vào, chưa được xác nhận là nguyên nhân của lượt đề ẩn.
+
+Hai lượt đề ẩn tiếp theo đều đạt 32/100 (2/4 phòng). Lượt 2 không nhận ra ảnh ở Phòng 3; lượt 3 báo `Exception` mà không có traceback. Phòng 4 hết thời gian ở cả hai lượt. Bản hiện tại đã qua các ca mô phỏng nguồn ảnh không hợp lệ, nhãn khay ví biến thể và vòng lặp, nhưng chưa được chạy trên đề ẩn.
 
 ## 3. Phân tích hộp đen và giới hạn còn lại
 
