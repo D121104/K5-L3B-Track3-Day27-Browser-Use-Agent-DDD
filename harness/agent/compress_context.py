@@ -1,6 +1,8 @@
 """Mô-đun [5] — Nén & tổ chức ngữ cảnh gửi cho LLM ở mỗi bước (`harness/agent/compress_context.py`)."""
 from __future__ import annotations
 
+import json
+import re
 from typing import Any, Mapping
 
 from harness.runtime.types import Snapshot, StepContext
@@ -12,27 +14,54 @@ def compress_context(
     ctx: StepContext,
     default_prompt: str,
 ) -> str:
-    """Tinh gọn `default_prompt` trước khi `harness/runtime/runner.py` gắn vào `ctx["compressed_prompt"]` cho `run_agent_step`.
+    """Rút gọn khoảng trắng trong JSON tiến trình và refs, giữ nguyên mọi trường và thứ tự."""
+    prefix, room_marker, room = default_prompt.partition("\n<room_context>\n")
+    if not room_marker:
+        return default_prompt
 
-    Kiểm nhanh riêng tệp này (Quick Unit Test):
-      python -m pytest -q tests/public -k CompressContext   # $0, kiểm kiểu trả về & giới hạn 60.000 ký tự
+    def compact_row(value: Any) -> str:
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
-    Bản nền đang chạy (Naive Baseline):
-      Trả nguyên vẹn `default_prompt` do `harness/runtime/runner.py` dựng sẵn. Chạy đúng 100% ngay phút đầu
-      nhưng mang đầy đủ toàn bộ token A11y và lịch sử bước cũ.
+    def compact_array(items: list[Any]) -> str:
+        return "[\n" + ",\n".join(map(compact_row, items)) + "\n]" if items else "[]"
 
-    Tiêu chí kiểm chứng (Verification Criteria):
-      - Phải trả chuỗi `str` không rỗng và `<= 60.000` ký tự (nếu trả sai kiểu / rỗng / quá dài / ném lỗi,
-        `harness/runtime/harness_hooks.py` sẽ tự cảnh báo và rơi an toàn về `default_prompt`).
-      - Không xóa mất các khối bằng chứng quan trọng (`<delegation>`, `<verified_facts>`, danh sách `refs` hiện tại)
-        khiến mô hình mất thông tin hoặc bịa `ref`.
+    progress = re.search(r"(?m)^<progress_log>\n(.*?)\n</progress_log>$", prefix, re.DOTALL)
+    if progress:
+        try:
+            value = json.loads(progress[1])
+        except (ValueError, RecursionError):
+            value = None
+        if isinstance(value, dict):
+            history = value.get("tried_actions_log")
+            if isinstance(history, list) and len(history) >= 3:
+                recent = history[-3:]
+                if all(isinstance(row, dict) for row in recent):
+                    keys = {(str(row.get("room")), str(row.get("action_type")), str(row.get("fingerprint"))) for row in recent}
+                    action_type = recent[-1].get("action_type")
+                    if len(keys) == 1 and action_type in ("click_ref", "fill_ref", "select_ref", "check_ref"):
+                        room += ("\nBa thao tác thực thi gần nhất cùng loại và cùng mục tiêu. "
+                                 "Kiểm tra thay đổi trên trang và phản hồi trước khi lặp lại; "
+                                 "nếu chưa tiến triển, đọc lại bằng chứng hoặc chọn bước khác có căn cứ.")
+            fields = [
+                compact_row(key) + ":" + (compact_array(item) if key == "tried_actions_log" and isinstance(item, list) else compact_row(item))
+                for key, item in value.items()
+            ]
+            packed = "{\n" + ",\n".join(fields) + "\n}"
+            if len(packed) < len(progress[1]):
+                prefix = prefix[:progress.start(1)] + packed + prefix[progress.end(1):]
 
-    [Lựa chọn kiến trúc · Architecture Choice]:
-      Cắt tỉa dòng A11y lặp nhiễu, rút gọn lịch sử hành động cũ chỉ giữ delta gần nhất, hoặc giữ nguyên
-      `default_prompt` để ưu tiên độ an toàn? Mục tiêu là giảm 30–60% token đầu vào để tiến sát ngưỡng
-      thưởng chi phí `+5` (`T <= 0,5 × T₀`) mà không làm giảm tỷ lệ vượt phòng `A`.
-    """
-    # [Bước TODO 5.1]: Tùy chọn tối ưu — cắt bớt các dòng nhiễu lặp lại trong `default_prompt`
-    # nhưng giữ trọn `refs` hiện hành, `<delegation>`, `<verified_facts>` và cảnh báo `alerts`.
-    _ = (snapshot, route, ctx)
-    return default_prompt
+    before, marker, after = room.rpartition("\ninteractive_refs:\n")
+    if marker:
+        payload, closing, tail = after.partition("\n</current_snapshot>")
+        if closing:
+            try:
+                refs = json.loads(payload)
+            except (ValueError, RecursionError):
+                refs = None
+            if isinstance(refs, list) and all(isinstance(ref, dict) for ref in refs):
+                packed = compact_array(refs)
+                if len(packed) < len(payload):
+                    room = before + marker + packed + closing + tail
+
+    prompt = prefix + room_marker + room
+    return prompt if len(prompt) <= 60_000 else default_prompt

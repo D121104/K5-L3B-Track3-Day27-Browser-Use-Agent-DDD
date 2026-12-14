@@ -1,6 +1,7 @@
 """Mô-đun [2] — Quan sát DOM & Cây WAI-ARIA thuần túy (`harness/agent/perception.py`, 0 phụ thuộc `memory`)."""
 from __future__ import annotations
 
+from math import isfinite
 from typing import Any
 
 from harness.runtime.agent_dom import aria_tree, collect_raw, wait_dom_settled
@@ -8,6 +9,21 @@ from harness.runtime.types import MAX_SNAPSHOT_CHARS, RefItem, Snapshot
 
 # Ngưỡng opacity dưới mức này được xem là phần tử tàng hình (bẫy giao diện ẩn khỏi mắt người dùng)
 INVISIBLE_OPACITY = 0.05
+
+
+def _opacity(value: Any) -> float | None:
+    try:
+        opacity = float(value)
+        return opacity if isfinite(opacity) else None
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _pending_count(value: Any) -> int:
+    try:
+        return max(0, int(value or 0))
+    except (TypeError, ValueError, OverflowError):
+        return 1
 
 
 def observe_page(page: Any, seq: int) -> Snapshot:
@@ -34,37 +50,50 @@ def observe_page(page: Any, seq: int) -> Snapshot:
     """
     snap_id = f"s{seq}"
 
-    settled = wait_dom_settled(page)
-    raw = collect_raw(page, snap_id)
-    for _ in range(2):
-        if settled.get("settled") and not raw.get("busy") and not int(raw.get("pending_fetch") or 0):
+    raw = {}
+    for _ in range(3):
+        try:
+            settled = wait_dom_settled(page)
+            captured = collect_raw(page, snap_id)
+        except Exception:
+            raw = {}
+            continue
+        raw = captured if isinstance(captured, dict) else {}
+        if isinstance(settled, dict) and settled.get("settled") and not raw.get("busy") and not _pending_count(raw.get("pending_fetch")):
             break
-        settled = wait_dom_settled(page)
-        raw = collect_raw(page, snap_id)
+
+    if not raw:
+        return {"snapshot_id": snap_id, "refs": [], "text": "", "ax_tree": "", "alerts": [],
+                "statuses": ["Không chụp được DOM. Chờ và quan sát lại trước khi thao tác."], "url": ""}
 
     refs: list[RefItem] = []
-    for it in raw["items"]:
-        if float(it.get("opacity", 1.0)) < INVISIBLE_OPACITY:
+    for it in raw.get("items") or []:
+        if not isinstance(it, dict):
+            continue
+        opacity = _opacity(it.get("opacity", 1.0))
+        if opacity is None or opacity < INVISIBLE_OPACITY:
+            continue
+        if not it.get("ref") or not it.get("role"):
             continue
         refs.append({
-            "ref": it["ref"],
-            "role": it["role"],
-            "name": it["accessible_name"],
-            "region": it["region"],
-            "in_dialog": it["in_dialog"],
-            "tag": it["tag"],
-            "input_type": it["input_type"],
-            "native_id": it["native_id"],
-            "autocomplete": it["autocomplete"],
-            "aria_invalid": it["aria_invalid"],
-            "described_by": it["described_by"],
-            "options": it["options"],
-            "checked": it["checked"],
-            "href": it["href"],
-            "src": it["src"],
-            "opacity": it["opacity"],
-            "bbox": it["bbox"],
-            "fingerprint": it["fingerprint"],
+            "ref": it.get("ref", ""),
+            "role": it.get("role", ""),
+            "name": it.get("accessible_name", ""),
+            "region": it.get("region", ""),
+            "in_dialog": bool(it.get("in_dialog")),
+            "tag": it.get("tag", ""),
+            "input_type": it.get("input_type"),
+            "native_id": it.get("native_id"),
+            "autocomplete": it.get("autocomplete"),
+            "aria_invalid": bool(it.get("aria_invalid")),
+            "described_by": it.get("described_by"),
+            "options": it.get("options") or [],
+            "checked": it.get("checked"),
+            "href": it.get("href"),
+            "src": it.get("src"),
+            "opacity": opacity,
+            "bbox": it.get("bbox"),
+            "fingerprint": it.get("fingerprint", ""),
         })
 
     return {

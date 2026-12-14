@@ -4,11 +4,9 @@ from __future__ import annotations
 from typing import Any, Callable, Mapping
 
 from harness.runtime.agent_dom import ref_handle, ref_state
-from harness.runtime.types import Action, ExecuteResult, RefItem, Snapshot, StepContext, SubmitDecision
+from harness.runtime.types import Action, ExecuteResult, Snapshot, StepContext, SubmitDecision
 
-
-def _find_ref(snapshot: Snapshot, ref: str) -> RefItem | None:
-    return next((r for r in (snapshot.get("refs") or []) if r.get("ref") == ref), None)
+from .targets import resolve_target
 
 
 def execute_action(page: Any, snapshot: Snapshot, action: Action) -> ExecuteResult:
@@ -37,29 +35,21 @@ def execute_action(page: Any, snapshot: Snapshot, action: Action) -> ExecuteResu
     """
     act_type = action.get("type")
     if act_type == "navigate":
-        page.goto(str(action.get("url", "")), wait_until="load")
+        try:
+            page.goto(str(action.get("url", "")), wait_until="load", timeout=5000)
+        except Exception as exc:
+            return {"ok": False, "error_code": "EXEC_ERROR", "need_reobserve": True, "detail": type(exc).__name__}
         return {"ok": True, "error_code": "OK", "need_reobserve": True, "detail": "đã điều hướng"}
 
-    ref = str(action.get("ref") or "")
-    item = _find_ref(snapshot, ref)
+    item, code = resolve_target(snapshot, action)
     if item is None:
-        return {"ok": False, "error_code": "NOT_FOUND", "need_reobserve": True, "detail": f"ref {ref} không có trong snapshot"}
-    matches = [r for r in (snapshot.get("refs") or []) if r.get("role") == item.get("role") and r.get("name") == item.get("name")]
-    if len(matches) > 1:
-        region = str(action.get("region") or "")
-        matches = [r for r in matches if str(r.get("region") or "") == region]
-        if len(matches) != 1:
-            return {"ok": False, "error_code": "AMBIGUOUS_TARGET", "need_reobserve": True, "detail": "không phân giải duy nhất theo region"}
-        item = matches[0]
-        ref = str(item.get("ref") or "")
+        return {"ok": False, "error_code": code, "need_reobserve": True, "detail": "không phân giải được mục tiêu theo ref và region"}
+    ref = str(item.get("ref") or "")
     try:
         state = ref_state(page, ref)
+        el = ref_handle(page, ref) if state.get("connected") and state.get("fingerprint") == item.get("fingerprint") else None
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error_code": "STALE_REF", "need_reobserve": True, "detail": type(exc).__name__}
-    if not state.get("connected") or state.get("fingerprint") != item.get("fingerprint"):
-        return {"ok": False, "error_code": "STALE_REF", "need_reobserve": True, "detail": "ref đã đổi hoặc rời DOM"}
-
-    el = ref_handle(page, ref)
     if el is None:
         return {
             "ok": False,
@@ -81,7 +71,7 @@ def execute_action(page: Any, snapshot: Snapshot, action: Action) -> ExecuteResu
             "ok": False,
             "error_code": "EXEC_ERROR",
             "need_reobserve": True,
-            "detail": str(e).splitlines()[0][:160],
+            "detail": type(e).__name__,
         }
     return {"ok": True, "error_code": "OK", "need_reobserve": False, "detail": "đã thực thi"}
 

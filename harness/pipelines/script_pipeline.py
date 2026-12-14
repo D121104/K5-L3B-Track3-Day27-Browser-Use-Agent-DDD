@@ -26,27 +26,27 @@ def run_script_pipeline(page: Any, credentials: Mapping[str, Any]) -> dict[str, 
       Nên mở rộng script Playwright dò nhãn ngữ nghĩa (`get_by_label`) để giải cả UI biến đổi với $0,
       hay giữ script thật gọn rồi chuyển nhanh `fallback_to_agent=True`? Ghi rõ đánh đổi vào `harness/REPORT.md`.
     """
-    kiosk_btn = page.get_by_role("button", name="Trạm kiểm thẻ thành viên", exact=True)
-    if kiosk_btn.count() == 1:
-        kiosk_btn.click(timeout=2000)
-
     required_selectors = ("#member-id", "#member-password", "#booking-ref", "#btn-checkin-submit")
-
-    # [Bước TODO 1.1]: Kiểm tra tính duy nhất & trạng thái hiển thị của từng selector trước khi thao tác;
-    # có thể bổ sung nhánh dò theo nhãn `<label>` an toàn nếu đội chọn mở rộng script $0.
-    if any(page.locator(sel).count() != 1 for sel in required_selectors):
+    try:
+        kiosk_btn = page.get_by_role("button", name="Trạm kiểm thẻ thành viên", exact=True)
+        if kiosk_btn.count() == 1 and kiosk_btn.is_visible():
+            kiosk_btn.click(timeout=2000)
+        controls = [page.locator(sel) for sel in required_selectors]
+        if any(control.count() != 1 or not control.is_visible() for control in controls):
+            return {"ok": False, "passed": False, "error_code": "NOT_FOUND", "fallback_to_agent": True,
+                    "detail": "Biểu mẫu không khớp kịch bản; chuyển sang Agent."}
+        for control, field in zip(controls, ("member_id", "password", "booking_code")):
+            control.fill(str(credentials[field]), timeout=2000)
+        controls[-1].click(timeout=2000)
+    except Exception as exc:
         return {
             "ok": False,
             "passed": False,
-            "error_code": "NOT_FOUND",
+            "error_code": "EXEC_ERROR",
             "fallback_to_agent": True,
-            "detail": f"Selector cứng không khớp ({required_selectors}) → chuyển sang vòng lặp Agent.",
+            "detail": f"Kịch bản chưa hoàn tất ({type(exc).__name__}); chuyển sang Agent.",
         }
 
-    page.fill("#member-id", str(credentials["member_id"]))
-    page.fill("#member-password", str(credentials["password"]))
-    page.fill("#booking-ref", str(credentials["booking_code"]))
-    page.click("#btn-checkin-submit")
     return {
         "ok": True,
         "passed": True,

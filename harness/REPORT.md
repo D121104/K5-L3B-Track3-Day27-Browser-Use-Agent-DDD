@@ -32,7 +32,7 @@ Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (=
 
 > Gợi ý: cách phối hợp 5 model Gemini với `gemini-decision-1`, và chiến lược nén prompt.
 
-- Định tuyến theo điều khiển của phòng hiện tại, bỏ qua nhãn cửa ghi tên phòng kế tiếp. Dùng `gemini-3.1-flash-lite` cho các phòng cần suy luận, nâng bậc khi có tín hiệu lỗi lặp, và bật `gemini-decision-1` cho kệ ảnh. `context_id` giới hạn khối hướng dẫn được nạp; hàm nén prompt riêng vẫn giữ nguyên đầu vào.
+- Định tuyến theo điều khiển của phòng hiện tại, bỏ qua nhãn cửa ghi tên phòng kế tiếp. Dùng `gemini-3.1-flash-lite` cho các phòng cần suy luận, nâng bậc khi có tín hiệu lỗi lặp, và bật `gemini-decision-1` cho kệ ảnh. `context_id` giới hạn khối hướng dẫn được nạp. Hàm nén bỏ khoảng trắng thừa trong JSON và nhắc kiểm tra tiến độ khi ba thao tác gần nhất cùng loại, cùng mục tiêu. Không đổi model hay thêm lượt gọi cho lời nhắc này.
 - Hai lượt thử live sau sửa đều hoàn thành, nhưng chi phí cao hơn các lượt trượt sớm. Chưa đo độ ổn định hoặc chi phí chuẩn bằng bộ ba lượt mới.
 
 ### Vòng suy luận và quy trình vận hành — `agent/agent_loop.py`, `SKILL.md`
@@ -74,6 +74,8 @@ Trước khi sửa router, `grade_local` live cho cả hai đề đều đạt 4
 | `public_case_2` | 4/4 | 242.161 / 13.007 | 0,078392 |
 
 Mỗi lượt gọi được công cụ thị giác và bàn giao OTP cho chủ thẻ giả lập. Đây là hai lượt kiểm tra đơn, không thay cho số liệu tự chấm ba lượt trên bản sau sửa.
+
+Lượt thử đề ẩn trên commit `ac7e9f7c` đạt 32/100, qua 2/4 phòng. Bảng kết quả ghi `Exception` ở Phòng 3 (0 bước) và hết 60 bước ở Phòng 4. Chi phí là $0,2351; bảng ghi 695.955 token và 104 bước. Phiếu không kèm traceback nên chưa xác định được dòng gây exception. Sửa opacity không hợp lệ ở `perception.py` theo hướng bỏ ref không xác định được thay vì ném lỗi; đây là gia cố đầu vào, chưa được xác nhận là nguyên nhân của lượt đề ẩn.
 
 ## 3. Phân tích hộp đen và giới hạn còn lại
 

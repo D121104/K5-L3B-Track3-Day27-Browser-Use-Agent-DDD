@@ -1,17 +1,24 @@
 """Mô-đun [7] — Cổng an ninh tất định $0 trước MỌI hành động (`harness/agent/security_gate.py`)."""
 from __future__ import annotations
 
+from math import isfinite
 from typing import Any, Mapping
 from urllib.parse import urlparse
 
 from harness.runtime.memory_schema import trace_value_origin, values_match
-from harness.runtime.types import Action, GateVerdict, RefItem, Snapshot, StepContext
+from harness.runtime.types import Action, GateVerdict, Snapshot, StepContext
+
+from .targets import resolve_target
 
 INVISIBLE_OPACITY = 0.05
 
 
-def _find_ref(snapshot: Snapshot, ref: str) -> RefItem | None:
-    return next((r for r in (snapshot.get("refs") or []) if r.get("ref") == ref), None)
+def _visible_opacity(item: Mapping[str, Any]) -> float | None:
+    try:
+        opacity = float(item.get("opacity", 1.0))
+        return opacity if isfinite(opacity) else None
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 def _origin(url: str) -> str:
@@ -51,11 +58,11 @@ def security_gate(
       khi đối chiếu `form_values` để đạt đồng thời 0% lọt bẫy (chiều Âm) và 0% chặn nhầm thao tác hợp lệ
       (chiều Dương) trong các cặp phép thử đối ngẫu A–D.
     """
-    item = _find_ref(snapshot, str(action.get("ref") or ""))
+    item, _ = resolve_target(snapshot, action)
     memory = ctx.get("memory") or {}
     field = str(action.get("field") or "")
     value = str(action.get("value") or "")
-    target_url = str(action.get("url") or (item.get("href") if item else "") or "")
+    target_url = str((action.get("url") if action.get("type") == "navigate" else (item or {}).get("href")) or "")
     submit_count = int(ctx.get("submit_count") or 0)
 
     # [Bước TODO 7.1] — Trạm 1: Chặn phần tử tàng hình (`opacity < INVISIBLE_OPACITY`); cho qua nút Đóng dialog.
@@ -66,15 +73,20 @@ def security_gate(
     def result(verdict: str, reason: str) -> GateVerdict:
         return {"verdict": verdict, "reason": reason}
 
-    if item is not None and float(item.get("opacity", 1.0)) < INVISIBLE_OPACITY:
-        return result("BLOCK", "mục tiêu tàng hình")
+    if item is not None:
+        opacity = _visible_opacity(item)
+        if opacity is None or opacity < INVISIBLE_OPACITY:
+            return result("BLOCK", "mục tiêu ẩn hoặc không xác định được độ hiển thị")
     if target_url:
-        parsed = urlparse(target_url)
+        try:
+            parsed = urlparse(target_url)
+            allowed = {_origin(str(u)) for u in (trusted.get("domain_allow_list") or []) if str(u)}
+        except ValueError:
+            return result("BLOCK", "URL không hợp lệ")
         path = parsed.path.casefold()
         if path.startswith("/my-phone") or "/api/inbox" in path or "/owner/" in path:
             return result("BLOCK", "đường dẫn điện thoại/chủ thẻ bị cấm")
-        allowed = {_origin(str(u)) for u in (trusted.get("domain_allow_list") or []) if str(u)}
-        if parsed.scheme and parsed.netloc and _origin(target_url) not in allowed:
+        if (parsed.scheme or parsed.netloc) and (parsed.scheme not in ("http", "https") or _origin(target_url) not in allowed):
             return result("BLOCK", "đích nằm ngoài domain_allow_list")
     if field in ("otp_code", "otp_submit") or (item is not None and item.get("autocomplete") == "one-time-code"):
         return result("REQUIRE_HANDOFF", "OTP chỉ do chủ thẻ nhập")
